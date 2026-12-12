@@ -1,6 +1,7 @@
 import {demoSignals} from '../devices/catalog.js';
 
 const quotient = (numerator,denominator) => denominator ? Math.round(numerator*1000/denominator)/10 : null;
+export {quotient};
 
 function median(values) {
   const sorted=[...values].sort((a,b)=>a-b);
@@ -36,12 +37,15 @@ export function observations(scenario,device,window) {
   const outcome=aggregate(included);
   return {
     window,
+    total:source.length,
     included,
     ...outcome,
     coverage:quotient(included.length,source.length),
     sufficient:outcome.considered>=scenario.minSamples && outcome.counts.valid>=Math.ceil(scenario.minSamples/2),
   };
 }
+
+export {aggregate};
 
 function evidenceDelta(left,right) {
   const rightSignals=new Map(right.included.map(row=>[row.id,row]));

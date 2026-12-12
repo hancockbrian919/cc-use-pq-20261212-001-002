@@ -4,6 +4,10 @@ import {action,box,button,heading,item,list,p,select} from './dom.js';
 function deviceLabel(device) {
   return device.firmware+' 固件 · '+device.charge+'% 电量';
 }
+function returned(device) {
+  if(!device.lastUse) return null;
+  return '最近从 '+device.lastUse.name+' 退回 · '+(device.lastUse.reason==='swap'?'换领':'归还');
+}
 
 export async function room(host,id,events) {
   const work=await get('room/'+id,{signal:events.signal});
@@ -32,6 +36,7 @@ export async function room(host,id,events) {
       if(signal.aborted) return;
       const cards=devices.map(row=>item(
         heading(3,row.title),p(deviceLabel(row),{class:'hint'}),
+        ...(returned(row)?[p(returned(row),{'data-returned':row.id,class:'hint'})]:[]),
         p(row.ready?'可领取':row.reasons.join('、'),{'data-fit':row.id}),
         action(button('领取样机',()=>events.dispatch(id,'choose',{device:row.id,scenario,revision:work.revision}),
           {'data-device':row.id,disabled:!row.ready})),

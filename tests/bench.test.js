@@ -40,6 +40,7 @@ function operator(model,room) {
     {revision:model.work(room).revision,...fields});
   return {
     choose:(device,scenario='captions')=>run('choose',{device,scenario}),
+    swap:(device,through)=>run('swap',{device,through}),
     window:(from,through)=>run('window',{from,through}),
     cancel:()=>run('cancel'),
     sign:()=>run('sign'),
@@ -362,8 +363,7 @@ test('old receipts replay after a newer operation but different signatures fail'
   assert.equal(model.inspect('iris-east').holder,null);
 });
 
-test('revision checks and receipt survive a reopen on the native SQLite database',async t=>{
-  const directory=await mkdtemp(join(tmpdir(),'bench-reopen-'));
+test('revision checks and receipt survive a reopen on the native SQLite database',async t=>{  const directory=await mkdtemp(join(tmpdir(),'bench-reopen-'));
   t.after(()=>rm(directory,{recursive:true,force:true}));
   const path=join(directory,'bench.sqlite');
   const first=experience(path);
@@ -389,4 +389,133 @@ test('revision checks and receipt survive a reopen on the native SQLite database
   assert.equal(last.inspect('iris-east').holder,null);
   assert.equal(last.dispatch('north','sign','persist-sign',{revision:1}).record,'north-2');
   assert.equal(last.records().length,1);
+});
+
+test('swap after the opening stretch keeps credit and signs with per-device responsibility',t=>{
+  const model=fixture(t);
+  const op=operator(model,'north');
+  op.choose('iris-east');
+  const swapped=op.swap('sparrow',12);
+  assert.equal(swapped.revision,2);
+  assert.equal(model.work('north').device,'sparrow');
+  assert.deepEqual(model.work('north').stints,[
+    {device:'iris-east',from:0},{device:'sparrow',from:12},
+  ]);
+  assert.equal(model.inspect('iris-east').holder,null);
+  assert.equal(model.inspect('sparrow').holder.id,'north');
+  assert.deepEqual(model.inspect('iris-east').lastUse,{
+    desk:'north',name:north.title,at:'2026-12-12T06:00:01.000Z',reason:'swap',
+  });
+  const sample=model.sample('north',{from:0,through:24});
+  assert.deepEqual(sample.attempts.map(row=>[row.device,row.from,row.through]),
+    [['iris-east',0,12],['sparrow',12,24]]);
+  assert.deepEqual(sample.retry,[]);
+  assert.deepEqual(sample.counts,{valid:3,missed:1,quality:2,late:0});
+  assert.equal(sample.included.find(row=>row.id==='S1').device,'iris-east');
+  assert.equal(sample.included.find(row=>row.id==='S4').device,'sparrow');
+  const signed=op.sign();
+  const record=model.signed(signed.record);
+  assert.equal(record.device,'sparrow');
+  assert.equal(record.deviceName,sparrow.title);
+  assert.deepEqual(record.window,{from:0,through:24});
+  assert.deepEqual(record.attempts.map(row=>[row.device,row.from,row.through]),
+    [['iris-east',0,12],['sparrow',12,24]]);
+  assert.deepEqual(record.retry,[]);
+  const slip=model.printable(record.code);
+  assert.ok(slip.includes('序列号 S-102'));
+  assert.ok(slip.includes('虹膜眼镜 · 东侧样机（I-201）\t0–12 秒'));
+  assert.ok(slip.includes('云雀眼镜 · 体验款（S-102）\t12–24 秒'));
+  assert.equal(model.inspect('sparrow').holder,null);
+  const index=model.records()[0];
+  assert.deepEqual(index.devices,['虹膜眼镜 · 东侧样机','云雀眼镜 · 体验款']);
+});
+
+test('swap partway through a task credits only the offline stretch and demands retry',t=>{
+  const model=fixture(t);
+  const op=operator(model,'north');
+  op.choose('iris-east');
+  op.swap('sparrow',8);
+  const sample=model.sample('north',{from:0,through:24});
+  assert.deepEqual(sample.attempts.map(row=>[row.device,row.from,row.through]),
+    [['iris-east',0,8],['sparrow',8,20]]);
+  assert.deepEqual(sample.retry,[{from:20,through:24}]);
+  assert.equal(sample.creditedThrough,20);
+  assert.equal(sample.sufficient,false);
+  refused('insufficient',()=>op.sign());
+  assert.equal(model.records().length,0);
+  assert.equal(model.inspect('sparrow').holder.id,'north');
+  assert.deepEqual(model.work('north').handover,
+    {creditedThrough:20,retry:[{from:20,through:24}],remaining:4});
+  op.window(0,20);
+  const signed=op.sign();
+  const record=model.signed(signed.record);
+  assert.deepEqual(record.window,{from:0,through:20});
+  assert.deepEqual(record.retry,[]);
+  assert.equal(record.summary.sufficient,true);
+});
+
+test('a second taste of the same seconds is counted once and only the covered slice is credited',t=>{
+  const model=fixture(t);
+  const op=operator(model,'north');
+  op.choose('iris-east');
+  op.swap('sparrow',12);
+  op.swap('iris-east',16);
+  const sample=model.sample('north',{from:0,through:24});
+  assert.deepEqual(sample.attempts.map(row=>[row.device,row.from,row.through]),
+    [['iris-east',0,12],['sparrow',12,16],['iris-east',16,24]]);
+  const ids=sample.included.map(row=>row.id);
+  assert.equal(new Set(ids).size,ids.length);
+  assert.equal(sample.included.find(row=>row.id==='S4').device,'sparrow');
+  assert.equal(sample.counts.missed,1);
+  assert.deepEqual(sample.retry,[]);
+});
+
+test('a replacement with no offline copy for the task cannot carry the gap',t=>{
+  const model=fixture(t);
+  const op=operator(model,'north');
+  op.choose('iris-east','navigation');
+  op.swap('sparrow',8);
+  const sample=model.sample('north',{from:0,through:17});
+  assert.deepEqual(sample.attempts.map(row=>[row.device,row.from,row.through]),
+    [['iris-east',0,8]]);
+  assert.deepEqual(sample.retry,[{from:8,through:17}]);
+  assert.equal(sample.sufficient,false);
+  refused('insufficient',()=>op.sign());
+  assert.equal(model.records().length,0);
+});
+
+test('unsuitable or borrowed candidates leave the original arrangement untouched',t=>{
+  const model=fixture(t);
+  const op=operator(model,'north');
+  op.choose('iris-east');
+  const before=model.work('north');
+  refused('elapsed',()=>op.swap('sparrow',25));
+  refused('elapsed',()=>op.swap('sparrow',2.5));
+  refused('same_unit',()=>op.swap('iris-east',12));
+  refused('compatibility',()=>op.swap('iris-west',12));
+  const south=operator(model,'south');
+  south.choose('sparrow');
+  refused('compatibility',()=>op.swap('sparrow',12));
+  assert.deepEqual(model.work('north'),before);
+  assert.equal(model.timeline('north').length,1);
+  assert.equal(model.inspect('iris-east').holder.id,'north');
+});
+
+test('a processed swap replays its original receipt without a second handover',t=>{
+  const model=fixture(t);
+  const op=operator(model,'north');
+  op.choose('iris-east');
+  const first=model.dispatch('north','swap','swap-operation-1',{revision:1,device:'sparrow',through:12});
+  assert.equal(first.revision,2);
+  const replay=model.dispatch('north','swap','swap-operation-1',{revision:1,device:'sparrow',through:12});
+  assert.deepEqual(replay,{...first,reused:true});
+  assert.equal(model.work('north').revision,2);
+  assert.equal(model.work('north').stints.length,2);
+  assert.equal(model.timeline('north').length,2);
+  // The original unit is free right away and the neighbouring desk can claim it.
+  assert.equal(model.devices('south','captions').find(row=>row.id==='iris-east').ready,true);
+  const next=operator(model,'south');
+  next.choose('iris-east');
+  assert.equal(model.inspect('iris-east').holder.id,'south');
+  assert.equal(model.inspect('sparrow').holder.id,'north');
 });

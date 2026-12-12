@@ -72,7 +72,18 @@ export function markdown(report) {
       '### 请求时间线','',...trafficTable(variant),'');
   }
   lines.push('## 体验核对','','签发记录 '+split.outcome.records.length+' 份。',
-    '样机领取响应中断后通过原操作号确认。两种构建的采样、领用与对照结果一致。','');
+    '样机领取响应中断后通过原操作号确认；换领回执中断后同样取回原办理。',
+    '两种构建的采样、领用、换领分段归属与对照结果一致：');
+  for (const record of split.outcome.records) {
+    const parts=(record.attempts??[]).map(row=>row.deviceName+' '+row.from+'–'+row.through+' 秒');
+    const retry=(record.retry??[]).map(row=>row.from+'–'+row.through+' 秒');
+    lines.push('- '+record.code+'：'+(parts.length?parts.join('；'):record.deviceName)+
+      (retry.length?'；待重试 '+retry.join('、'):''));
+  }
+  const cases=split.swap??{};
+  lines.push('', '换领从打开候选到任务可继续的新增业务数据（不含界面脚本）：'
+    +Object.entries(cases).map(([name,value])=>name+' '+format(value.wire)+' 字节').join('，')
+    +'。两次换领都未请求候选的实际试用采样或签发材料。', '');
   return lines.join('\n');
 }
 

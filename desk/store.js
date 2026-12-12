@@ -43,7 +43,7 @@ export function openStore(path) {
   try {
     transaction(()=>{
       for (const desk of desks) init.run(desk.id,JSON.stringify({
-        id:desk.id,state:'idle',revision:0,scenario:null,device:null,window:null,lastCode:null,history:[],
+        id:desk.id,state:'idle',revision:0,scenario:null,device:null,window:null,stints:[],lastCode:null,history:[],
       }));
     });
   } catch(error) {

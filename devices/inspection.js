@@ -2,12 +2,27 @@ import {compatibility,desks,scenarios,units} from './catalog.js';
 
 export function unitOverview(work) {
   const occupied = new Map();
+  const returned = new Map();
   for (const row of work) {
     if (row.state === 'held') occupied.set(row.device,row.id);
+    for (const entry of row.history ?? []) {
+      if (!entry.old || entry.device === entry.old) continue;
+      const previous = returned.get(entry.old);
+      if (!previous || entry.at >= previous.at) {
+        returned.set(entry.old,{at:entry.at,desk:row.id,kind:entry.kind});
+      }
+    }
   }
 
   return units.map(unit => {
     const holder = desks.find(desk => desk.id === occupied.get(unit.id));
+    const last = returned.get(unit.id);
+    const lastUse = last ? {
+      desk: last.desk,
+      name: desks.find(desk => desk.id === last.desk)?.title ?? last.desk,
+      at: last.at,
+      reason: last.kind,
+    } : null;
     const counters = {supported: 0, total: 0, available: 0};
     const stations = desks.map(desk => {
       const available = !holder || holder.id === desk.id;
@@ -44,6 +59,7 @@ export function unitOverview(work) {
       charge: unit.charge,
       range: [unit.minFit,unit.maxFit],
       holder: holder ? {id:holder.id,name:holder.title} : null,
+      lastUse,
       counters,
       stations,
     };

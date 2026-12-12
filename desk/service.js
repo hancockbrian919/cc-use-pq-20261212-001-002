@@ -1,12 +1,12 @@
 import {availableScenarios,suggestions} from '../devices/catalog.js';
-import {adjust,attempt,choose,ensure,requireDesk,requireHeld,requireScenario,requireUnit,versionIs} from '../trials/rules.js';
+import {adjust,attempt,choose,ensure,handover,requireDesk,requireHeld,requireScenario,requireUnit,swap,versionIs} from '../trials/rules.js';
 import {compare,indexRecord,print,sign} from '../trials/records.js';
 import {bands} from '../trials/analysis.js';
 import {openStore} from './store.js';
 import {deviceIndex,unitOverview} from '../devices/inspection.js';
 
 function clear(trial) {
-  return {...trial,state:'idle',scenario:null,device:null,window:null};
+  return {...trial,state:'idle',scenario:null,device:null,window:null,stints:[],lastCode:trial.lastCode};
 }
 
 export function experience(path,clock=()=>new Date()) {
@@ -22,10 +22,14 @@ export function experience(path,clock=()=>new Date()) {
   function work(id) {
     const {history,...row}=store.group(id);
     const desk=requireDesk(id);
-    return {...row,desk:desk.title,scenarios:availableScenarios(desk)};
+    const result={...row,desk:desk.title,scenarios:availableScenarios(desk)};
+    if(result.state==='held') result.handover=handover(store.group(id));
+    return result;
   }
   function devices(id,scenario) {
-    return suggestions(requireDesk(id),requireScenario(scenario),occupied(id));
+    const overview=unitOverview(store.all());
+    return suggestions(requireDesk(id),requireScenario(scenario),occupied(id))
+      .map(row=>({...row,lastUse:overview.find(unit=>unit.id===row.id)?.lastUse??null}));
   }
   function sample(id,input) {
     const row=store.group(id);
@@ -39,6 +43,7 @@ export function experience(path,clock=()=>new Date()) {
       let next;
       let document;
       if (kind==='choose') next=choose(trial,input,occupied(id));
+      else if (kind==='swap') next=swap(trial,input,occupied(id));
       else if (kind==='window') next=adjust(trial,input);
       else if (kind==='cancel') {
         requireHeld(trial);

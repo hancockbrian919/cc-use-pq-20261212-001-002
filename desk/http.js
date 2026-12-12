@@ -73,7 +73,7 @@ export function http(model,directory) {
       const url=new URL(req.url,'http://localhost');
       const path=url.pathname;
       if (req.method==='POST') {
-        const match=path.match(/^\/api\/room\/([a-z]+)\/(choose|window|cancel|sign)$/);
+        const match=path.match(/^\/api\/room\/([a-z]+)\/(choose|swap|window|cancel|sign)$/);
         ensure(match,404,'route','没有此办理入口');
         const value=model.dispatch(match[1],match[2],req.headers['x-operation'],await body(req));
         return json(res,value.reused?200:201,value);

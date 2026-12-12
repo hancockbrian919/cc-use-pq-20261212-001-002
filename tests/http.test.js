@@ -168,3 +168,37 @@ test('browser measurement retains failures, phase offsets and layout windows',()
   assert.equal(kind('/chunks/samples.js'),'script');
   assert.ok(Math.abs(stability([{at:0,value:.03},{at:600,value:.04},{at:2000,value:.06}])-.07)<1e-9);
 });
+
+test('swap is exposed through the same receipt protocol and only metadata precedes it',async t=>{
+  const {model,post,send}=await application(t);
+  assert.equal((await post('north','choose','claim-unit',{device:'iris-east',scenario:'captions',revision:0})).status,201);
+  const panel=await send('/api/room/north/devices?scenario=captions');
+  for (const row of panel.body) {
+    assert.equal(row.id==='iris-east',row.id==='iris-east');
+    assert.equal(Object.hasOwn(row,'included'),false);
+    assert.equal(Object.hasOwn(row,'summary'),false);
+    assert.equal(Number.isInteger(row.offlineSeconds),true);
+    assert.equal(Object.hasOwn(row,'lastUse'),true);
+  }
+  const swapped=await post('north','swap','swap-live',{device:'sparrow',through:8,revision:1});
+  assert.equal(swapped.status,201);
+  assert.equal(swapped.body.revision,2);
+  const replay=await post('north','swap','swap-live',{device:'sparrow',through:8,revision:1});
+  assert.equal(replay.status,200);
+  assert.deepEqual(replay.body,{...swapped.body,reused:true});
+  const view=await send('/api/room/north');
+  assert.deepEqual(view.body.handover,{creditedThrough:20,retry:[{from:20,through:24}],remaining:4});
+  assert.deepEqual(view.body.stints,[{device:'iris-east',from:0},{device:'sparrow',from:8}]);
+  const sample=await send('/api/room/north/sample?from=0&through=24');
+  assert.deepEqual(sample.body.attempts.map(row=>[row.device,row.from,row.through]),
+    [['iris-east',0,8],['sparrow',8,20]]);
+  assert.deepEqual(sample.body.retry,[{from:20,through:24}]);
+  assert.equal(sample.body.sufficient,false);
+  const unit=await send('/api/unit/iris-east');
+  assert.equal(unit.body.holder,null);
+  assert.deepEqual(unit.body.lastUse,{desk:'north',name:'北窗体验位',
+    at:model.inspect('iris-east').lastUse.at,reason:'swap'});
+  const refused=await post('north','swap','swap-blocked',{device:'iris-west',through:8,revision:2});
+  assert.equal(refused.status,409);
+  assert.equal(refused.body.code,'compatibility');
+});

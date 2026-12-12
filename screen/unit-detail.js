@@ -30,10 +30,13 @@ export function showUnit(host,unit) {
   });
 
   const [low,high]=unit.range;
+  const last=unit.lastUse;
   host.replaceChildren(
     heading(2,unit.title,{'data-unit':unit.id}),
     p('佩戴范围 '+low+' 至 '+high),
     p(unit.holder?'当前在 '+unit.holder.name+' 试用':'目前在柜'),
+    last?p('最近归还 '+last.name+' · '+(['swap'].includes(last.reason)?'换领退回':'归还')+' · '+last.at,
+      {'data-last-use':last.desk}):p('这次开台后尚未被领取过。',{class:'hint'}),
     meter(unit),
     node('div',{class:'inspection-layout'},...desks),
   );

@@ -15,23 +15,24 @@ const featureStages={
   room:'open',trial:'claim',samples:'sample',archive:'signature',comparison:'comparison',timeline:'timeline', 'unit-index':'inventory','unit-detail':'inspection',
 };
 const requests={
-  '/api/room/north':'open',
-  '/api/room/north/devices':'open',
-  '/api/room/north/sample':'sample',
-  '/api/records':'signature',
-  '/api/record/north-4':'signature',
-  '/api/compare':'comparison',
-  '/api/room/north/timeline':'timeline',
-  '/api/units':'inventory',
-  '/api/unit/iris-east':'inspection',
+  '/api/room/north':['open',200],
+  '/api/room/north/devices':['open',200],
+  '/api/room/north/sample':['sample',200],
+  '/api/room/north/swap':['swap',201],
+  '/api/records':['signature',200],
+  '/api/record/north-4':['signature',200],
+  '/api/compare':['comparison',200],
+  '/api/room/north/timeline':['timeline',200],
+  '/api/units':['inventory',200],
+  '/api/unit/iris-east':['inspection',200],
 };
 
 function phasesAreCorrect(variant,rows) {
   assert.deepEqual(rows.filter(row=>row.phase==='entry'&&row.path.startsWith('/api/')).map(row=>row.path),['/api/rooms']);
-  for(const [path,phase] of Object.entries(requests)) {
+  for(const [path,[phase,status]] of Object.entries(requests)) {
     const first=rows.find(row=>row.path===path);
     assert.equal(first?.phase,phase,path);
-    assert.equal(first?.status,200,path);
+    assert.equal(first?.status,status,path);
   }
   if(variant==='split') {
     for(const [feature,phase] of Object.entries(featureStages)) {
@@ -40,6 +41,23 @@ function phasesAreCorrect(variant,rows) {
       assert.equal(rows.find(row=>row.path==='/'+file.url)?.phase,phase,feature);
     }
   }
+}
+
+// Added business traffic between opening a swap and the trial becoming
+// continuable. Measured per handover, with a candidate's actual trial material
+// never fetched.
+function swapBudget(rows) {
+  const cases={};
+  for (const phase of ['swap','partial-swap']) {
+    const traffic=rows.filter(row=>row.phase===phase);
+    const wire=traffic.filter(row=>row.category!=='script')
+      .reduce((sum,row)=>sum+row.wire,0);
+    assert.equal(traffic.some(row=>row.category==='sample'),false,'换领不得预取候选采样');
+    assert.equal(traffic.some(row=>row.category==='record'),false,'换领不得预取候选签发');
+    assert.ok(wire<=8000,'换领 '+phase+' 新增业务数据 '+wire+' 字节');
+    cases[phase]={wire,requests:traffic.length,failed:traffic.filter(row=>row.error).length};
+  }
+  return cases;
 }
 
 async function visit(variant) {
@@ -63,6 +81,7 @@ async function visit(variant) {
     const layout=stability(result.end.display.layout);
     assert.ok(layout<=.1,'累积布局偏移 '+layout);
     return {buckets:phases(result.requests),waterfall:waterfall(result.requests),layout,
+      swap:swapBudget(result.requests),
       initial:result.initial,runtime:result.end.values,outcome:result.result};
   } finally {
     await context.close();
@@ -74,6 +93,9 @@ try {
   const single=await visit('single');
   const split=await visit('split');
   assert.deepEqual(split.outcome,single.outcome);
+  assert.deepEqual(split.swap,single.swap);
+  assert.equal(split.swap['partial-swap'].failed,1);
+  assert.ok(split.swap.swap.wire<=8000&&split.swap['partial-swap'].wire<=8000);
   assert.ok(split.buckets.entry.script.wire<single.buckets.entry.script.wire*.7);
   const report={chromium:browser.version(),standard,single,split};
   const folder=resolve(process.env.BENCH_REPORT||'dist/report');
@@ -82,9 +104,10 @@ try {
   await writeFile(resolve(folder,'comparison.md'),markdown(report));
   for(const [variant,value] of Object.entries({single,split})) {
     console.log(variant,JSON.stringify({startup:value.buckets.entry,phases:value.buckets,layout:value.layout,
-      comparison:value.outcome.comparison.rates,records:value.outcome.records.length,requests:value.waterfall.length}));
+      swap:value.swap,comparison:value.outcome.comparison.rates,records:value.outcome.records.length,
+      requests:value.waterfall.length}));
   }
-  console.log('分阶段流量、真实领用冲突、丢失回执、双记录对照均通过');
+  console.log('分阶段流量、真实领用冲突、丢失回执、换领与重放、双记录对照均通过');
 } finally {
   await browser.close();
 }

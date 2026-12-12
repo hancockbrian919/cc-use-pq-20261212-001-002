@@ -39,11 +39,11 @@ export const scenarios = [
 
 export const units = [
   {id:'iris-east',title:'虹膜眼镜 · 东侧样机',family:'虹膜',kind:'智能眼镜',serial:'I-201',
-    skills:['captions','offline','direction'],charge:68,offset:0,firmware:'2.1',minFit:53,maxFit:67},
+    skills:['captions','offline','direction'],offline:{captions:24},charge:68,offset:0,firmware:'2.1',minFit:53,maxFit:67},
   {id:'iris-west',title:'虹膜眼镜 · 西侧样机',family:'虹膜',kind:'智能眼镜',serial:'I-202',
-    skills:['captions','offline','direction'],charge:30,offset:55,firmware:'2.0',minFit:53,maxFit:67},
+    skills:['captions','offline','direction'],offline:{captions:24},charge:30,offset:55,firmware:'2.0',minFit:53,maxFit:67},
   {id:'sparrow',title:'云雀眼镜 · 体验款',family:'云雀',kind:'智能眼镜',serial:'S-102',
-    skills:['captions','offline','direction','tap'],charge:59,offset:128,firmware:'1.7',minFit:50,maxFit:64},
+    skills:['captions','offline','direction','tap'],offline:{captions:12},charge:59,offset:128,firmware:'1.7',minFit:50,maxFit:64},
   {id:'loop',title:'环扣指环 · 桌面样机',family:'环扣',kind:'智能指环',serial:'L-011',
     skills:['tap'],charge:52,offset:-45,firmware:'3.0',minFit:47,maxFit:69},
   {id:'cobble',title:'青石眼镜 · 联网款',family:'青石',kind:'智能眼镜',serial:'C-041',
@@ -73,10 +73,19 @@ export function compatibility(desk, device, scenario, available = true) {
   return {ready:!reasons.length,reasons};
 }
 
+// Seconds of the task a unit can carry offline once it takes over. A unit
+// without listed offline material can be inspected but cannot continue a
+// handover.
+export function offlineSpan(unit, scenario) {
+  const span = unit.offline?.[scenario.id];
+  return span===undefined ? 0 : Math.min(scenario.range, span);
+}
+
 export function suggestions(desk, scenario, used) {
   return units.map(unit => {
     const result = compatibility(desk,unit,scenario,!used.has(unit.id));
-    return {id:unit.id,title:unit.title,kind:unit.kind,firmware:unit.firmware,charge:unit.charge,...result};
+    return {id:unit.id,title:unit.title,kind:unit.kind,firmware:unit.firmware,charge:unit.charge,
+      offlineSeconds:offlineSpan(unit,scenario),...result};
   });
 }
 
